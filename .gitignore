@@ -1,0 +1,9 @@
+# Build artifacts
+keysound
+*.o
+*.out
+
+# Editor / OS clutter
+.DS_Store
+*.swp
+*~
