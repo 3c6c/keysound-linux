@@ -1,187 +1,122 @@
 # keysound
 
-A minimal, low-latency keystroke sound player for Linux.
+Press key. Hear sound. Instantly.
 
-`keysound` automatically detects your keyboards, reads raw keyboard events directly from `/dev/input/eventN` (`evdev`, independent of X11 or Wayland), and plays a preloaded WAV clip through a persistent, non-blocking ALSA PCM handle. Because the audio file sits in RAM and the audio stream stays open, there is no per-keypress process spawn or decoding overhead. Pressing a new key immediately cuts off any in-flight sound and restarts it from the top.
+A tiny, zero-bloat keystroke sound player for Linux. Works everywhere (X11, Wayland, TTY) with practically zero delay.
 
----
-
-## Features
-
-- **Hybrid keyboard discovery:** Pre-filters devices via `sysfs` (`/sys/class/input/event*`) and verifies keyboard capabilities with `ioctl(EVIOCGBIT)`, falling back to a wider direct `/dev/input/event*` scan on prompt (or automatically with `--full-scan`).
-- **External-first priority:** Prioritizes external keyboards (USB, Bluetooth) over internal laptop keyboards (`i8042`, `I2C`, host).
-- **Hotplug & auto-switch:** Watches `/dev/input` via `inotify`. Unplugging an external keyboard automatically switches playback to your internal keyboard; plugging an external keyboard back in switches back to it.
-- **Flexible CLI overrides:** Listen to all keyboards at once (`--all`), disable hotplug auto-switching (`--no-auto-switch`), target a specific device (`--device`), or inspect detected keyboards (`--list`).
+- **Auto-detects your keyboard** — no hunting for `/dev/input/event...` files.
+- **USB/Bluetooth first** — automatically uses your external keyboard if plugged in, and falls back to your laptop keyboard if you unplug it.
+- **Cuts off cleanly** — fast typing never queues up into a messy echo; every new key restarts the click right away.
 
 ---
 
-## Requirements
+## Quick Start (3 Steps)
 
-- **OS:** Linux with `evdev` (`/dev/input/event*`), `sysfs` (`/sys/class/input`), `inotify`, and ALSA
-- **Build tools:** `gcc` (or any C compiler), `make` (optional), and ALSA development headers (`libasound`)
-- **Optional runtime tools:** `ffmpeg` (to convert MP3/OGG/other audio into uncompressed PCM `.wav`) and `alsa-utils` (for `aplay -L` / `aplay -l`)
+### 1. Install build tools & ALSA (one-time)
 
-### Install Dependencies
+Pick your Linux distro:
 
-- **Debian / Ubuntu:**
+- **Ubuntu / Debian / Mint / Pop!_OS:**
   ```bash
   sudo apt update && sudo apt install -y build-essential libasound2-dev
-  # Optional helpers:
-  sudo apt install -y ffmpeg alsa-utils
   ```
-- **Fedora / RHEL:**
+- **Fedora:**
   ```bash
   sudo dnf install -y gcc make alsa-lib-devel
-  # Optional helpers:
-  sudo dnf install -y ffmpeg alsa-utils
   ```
-- **Arch Linux:**
+- **Arch / EndeavourOS / Manjaro:**
   ```bash
   sudo pacman -S --needed base-devel alsa-lib
-  # Optional helpers:
-  sudo pacman -S --needed ffmpeg alsa-utils
   ```
 
----
+### 2. Allow reading keyboard input (one-time)
 
-## Build & Install
-
-Using `make`:
-
-```bash
-make
-```
-
-Or directly with `gcc`:
-
-```bash
-gcc -O2 -o keysound keysound.c -lasound
-```
-
-Optional system-wide install (installs `keysound` to `/usr/local/bin` and `click.wav` to `/usr/local/share/keysound/click.wav`; override `PREFIX` if needed, e.g. `PREFIX=~/.local`):
-
-```bash
-sudo make install
-# To remove:
-sudo make uninstall
-```
-
----
-
-## Usage
-
-```bash
-./keysound [options] <sound.wav> [pcm-device]
-./keysound [options] </dev/input/eventN> <sound.wav> [pcm-device]
-./keysound --list [--full-scan]
-```
-
-### Options
-
-| Flag | Description |
-|------|-------------|
-| `-d, --device <path>` | Listen only to a specific input device (disables auto-detection and hotplug switching) |
-| `-a, --all` | Listen to all detected keyboards simultaneously (external + internal) |
-| `-S, --no-auto-switch` | Do not auto-switch between external and internal keyboards on plug/unplug |
-| `-f, --full-scan` | Automatically fall back to direct `/dev/input/event*` scan if `sysfs` finds nothing (skip prompt) |
-| `-l, --list` | Print detected keyboards with priority tier and bus type, then exit |
-| `-h, --help` | Show help message |
-
-Press `Ctrl+C` to stop.
-
----
-
-## Step-by-Step Setup
-
-### 1. Choose or Prepare an Uncompressed PCM WAV File
-
-A ready-to-use sample clip is bundled at `example-sound/click.wav`.
-
-If you want to use your own sound, `keysound` only accepts uncompressed PCM WAV files (`WAVE_FORMAT_PCM`, format code `1`, at `8`/`16`/`24`/`32`-bit). Convert `.mp3`, `.ogg`, or non-PCM/extensible `.wav` files (such as `WAVE_FORMAT_EXTENSIBLE` 24/32-bit files) with `ffmpeg`:
-
-```bash
-ffmpeg -i custom.mp3 -ar 48000 -ac 2 -sample_fmt s16 custom.wav
-```
-
-If you already have an uncompressed PCM `.wav` file, you can pass it directly without `ffmpeg`.
-
-### 2. Grant Input Device Permissions
-
-Reading `/dev/input/event*` requires membership in the `input` group (or root privileges):
+Run this so `keysound` can listen to your keyboard without needing `sudo`:
 
 ```bash
 sudo usermod -aG input "$USER"
 ```
 
-**Log out and log back in** (or reboot) for the new group membership to take effect, then verify with `groups`.
+> **IMPORTANT:** **Log out and log back in** (or reboot) right now! Linux won't apply this permission until you re-login.
+> *(Why not just use `sudo`? Desktop sound on PipeWire/PulseAudio runs under your user account, so running with `sudo` often gives you no audio.)*
 
-> **Why `input` group over `sudo`?** Running `./keysound` as your normal user preserves access to your user audio session (PipeWire/PulseAudio) when using `"default"`. Running with `sudo` works for quick tests, but `"default"` ALSA output may fail or bypass your desktop audio server when run as root.
-
-### 3. Run It
-
-In most setups, just pass a WAV file—`keysound` automatically picks your external keyboard (if connected) or falls back to your internal keyboard:
+### 3. Build & Run
 
 ```bash
+make
 ./keysound example-sound/click.wav
 ```
 
-If `sysfs` does not find a keyboard, `keysound` will ask whether to perform a wider direct scan of `/dev/input/event*` (pass `--full-scan` to skip the prompt).
+Start typing—you should hear clicks immediately. Press `Ctrl+C` when you want to stop.
 
-#### Common Examples
+---
 
-- **List detected keyboards:**
-  ```bash
-  ./keysound --list
-  ```
-- **Listen to both laptop and external keyboards at the same time:**
-  ```bash
-  ./keysound --all example-sound/click.wav
-  ```
-- **Target one specific device manually:**
-  ```bash
-  ./keysound --device /dev/input/eventN example-sound/click.wav
-  # or positional syntax:
-  ./keysound /dev/input/eventN example-sound/click.wav
-  ```
-- **Keep external-only behavior without falling back to the internal keyboard on disconnect:**
-  ```bash
-  ./keysound --no-auto-switch example-sound/click.wav
-  ```
+## Use Your Own Sound
 
-#### Optional: Lower-Latency ALSA Device
+Got an `.mp3`, `.ogg`, or a `.wav` that throws an error? `keysound` expects a plain uncompressed PCM `.wav` file.
 
-List ALSA PCM names (`aplay -L`) or hardware card/device numbers (`aplay -l`):
+Convert any audio file with `ffmpeg`:
 
 ```bash
-aplay -L
-aplay -l
+ffmpeg -i mysound.mp3 -ar 48000 -ac 2 -sample_fmt s16 mysound.wav
+./keysound mysound.wav
 ```
 
-Pass a specific device as the final argument—for example `hw:0,0` (direct hardware access for minimum latency, with exclusive access to the card) or `plughw:0,0` (allows ALSA to convert sample rate/format if the hardware doesn't natively match your WAV):
+*(If you don't have `ffmpeg` yet, install the `ffmpeg` package from your distro.)*
+
+---
+
+## Useful Flags (Optional)
+
+| Command | What it does |
+|---------|--------------|
+| `./keysound example-sound/click.wav` | Default: picks external keyboard first, switches to laptop keyboard if unplugged |
+| `./keysound --all example-sound/click.wav` | Listen to **all** keyboards at once (laptop + USB + Bluetooth) |
+| `./keysound --no-auto-switch example-sound/click.wav` | Don't switch keyboards when you plug/unplug |
+| `./keysound --full-scan example-sound/click.wav` | Force a deeper scan if normal auto-detect misses your keyboard |
+| `./keysound --device /dev/input/eventN example-sound/click.wav` | Force one specific keyboard device |
+| `./keysound --list` | Show which keyboards `keysound` found |
+| `./keysound --help` | Show all flags |
+
+---
+
+## Install System-Wide (Optional)
+
+Want to run `keysound` from anywhere without `./`?
 
 ```bash
-./keysound example-sound/click.wav hw:0,0
+sudo make install
+keysound /usr/local/share/keysound/click.wav
+```
+
+To remove it later:
+
+```bash
+sudo make uninstall
 ```
 
 ---
 
-## Tuning & Troubleshooting
+## Troubleshooting
 
-- **Crackling or underruns:** `keysound.c` uses `period_size = 128` and `buffer_size = 4096`. Raise those values in `keysound.c` and rebuild if your audio device struggles with small buffers.
-- **`No accessible keyboards found (permission denied)`:** Make sure your user is in the `input` group (and you logged out/in after `usermod`), or test with `sudo`.
-- **`Only uncompressed PCM WAV is supported` / `Failed to set ALSA hw params`:** Re-encode the audio file with the `ffmpeg` command shown in Step 1, or use `"default"` / `plughw:X,Y` instead of raw `hw:X,Y`.
-- **No sound when running with `sudo`:** Desktop audio servers (PipeWire / PulseAudio) usually run under your user account, not root. Use the `input` group instead of `sudo`, or target an explicit hardware ALSA device (`hw:X,Y`).
-- **Remappers (`keyd`, `kanata`, `xremap`):** Input remappers often grab the physical keyboard (`EVIOCGRAB`) and emit events from a virtual `uinput` keyboard (`BUS_VIRTUAL`). Use `--all` or `--device /dev/input/eventN` if events are only emitted on the virtual node.
+- **"Permission denied" / "No accessible keyboards found":**
+  Did you run `sudo usermod -aG input "$USER"` **and** log out and log back in? Check by running `groups`—you should see `input` in the list.
+- **"Only uncompressed PCM WAV is supported":**
+  Run the `ffmpeg` command in [Use Your Own Sound](#use-your-own-sound) to convert your file.
+- **No sound when using `sudo`:**
+  Don't run with `sudo`; use the `input` group step above instead so `keysound` can talk to your user sound server.
+- **Crackling sound or weird audio device:**
+  Run `aplay -l` (from `alsa-utils`) to see your sound card numbers, then try passing a device at the end:
+  ```bash
+  ./keysound example-sound/click.wav plughw:0,0
+  ```
+  Or raise `period_size` (128) / `buffer_size` (4096) in `keysound.c` and run `make` again.
+- **Using `keyd`, `kanata`, or `xremap`?**
+  Those tools hijack your real keyboard and make a virtual one. Run with `--all` or target the virtual device with `--device`.
 
 ---
 
-## Known Limitations
+## Privacy & License
 
-- **Uncompressed PCM WAV only:** Other formats (MP3, OGG, float WAV, or `WAVE_FORMAT_EXTENSIBLE`) must be converted first.
-- **Audio feedback triggers on all `EV_KEY` key-down events (`value == 1`)** on the active keyboard(s) (key-up and key-repeat are ignored). `keysound` does not store, log, or transmit keystrokes.
-
----
-
-## License
-
-MIT — see [LICENSE](LICENSE).
+- **Zero keylogging:** `keysound` never reads which letter you typed, never saves anything, and never touches the network. It only checks "a key was pressed → play sound".
+- **License:** MIT — see [LICENSE](LICENSE).
