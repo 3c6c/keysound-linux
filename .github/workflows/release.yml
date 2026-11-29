@@ -1,0 +1,117 @@
+name: Build & Release
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build (${{ matrix.arch }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+          - arch: aarch64
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build portable binary in Debian Bullseye (glibc 2.31)
+        env:
+          TARGET_ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+
+          docker run --rm -e TARGET_ARCH="$TARGET_ARCH" -v "$GITHUB_WORKSPACE:/work" -w /work debian:bullseye bash -c '
+            set -euo pipefail
+            export DEBIAN_FRONTEND=noninteractive
+
+            if [ "$TARGET_ARCH" = "x86_64" ]; then
+              apt-get update
+              apt-get install -y --no-install-recommends gcc make libc6-dev libasound2-dev binutils file
+              make clean
+              make CFLAGS="-O2 -Wall -Wextra -Werror"
+              file keysound
+              ldd keysound
+              echo "=== Max GLIBC symbol versions ==="
+              objdump -T keysound | grep -oE "GLIBC_[0-9.]+" | sort -Vu | tail -n 5
+              ./keysound --help
+              strip --strip-unneeded keysound
+            else
+              dpkg --add-architecture arm64
+              apt-get update
+              apt-get install -y --no-install-recommends make gcc-aarch64-linux-gnu libc6-dev-arm64-cross libasound2-dev:arm64 binutils-aarch64-linux-gnu file
+              ln -sfn /usr/include/alsa /usr/aarch64-linux-gnu/include/alsa
+              ln -sfn /usr/lib/aarch64-linux-gnu/libasound.so /usr/aarch64-linux-gnu/lib/libasound.so
+              ln -sfn /usr/lib/aarch64-linux-gnu/libasound.so.2 /usr/aarch64-linux-gnu/lib/libasound.so.2
+              make clean
+              make CC=aarch64-linux-gnu-gcc CFLAGS="-O2 -Wall -Wextra -Werror"
+              file keysound
+              aarch64-linux-gnu-readelf -d keysound | grep NEEDED
+              echo "=== Max GLIBC symbol versions ==="
+              aarch64-linux-gnu-objdump -T keysound | grep -oE "GLIBC_[0-9.]+" | sort -Vu | tail -n 5
+              aarch64-linux-gnu-strip --strip-unneeded keysound
+            fi
+
+            cp keysound "dist/keysound-linux-${TARGET_ARCH}"
+          '
+
+          stage="dist/pkg"
+          mkdir -p "$stage"
+          cp "dist/keysound-linux-${TARGET_ARCH}" "$stage/keysound"
+          chmod +x "$stage/keysound" "dist/keysound-linux-${TARGET_ARCH}"
+          cp README.md LICENSE "$stage/"
+          cp -r example-sound "$stage/"
+          tar -C "$stage" -czf "dist/keysound-linux-${TARGET_ARCH}.tar.gz" .
+          rm -rf "$stage"
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: keysound-linux-${{ matrix.arch }}
+          path: |
+            dist/keysound-linux-${{ matrix.arch }}
+            dist/keysound-linux-${{ matrix.arch }}.tar.gz
+
+  release:
+    name: Create GitHub Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS
+        run: |
+          cd artifacts
+          sha256sum keysound-linux-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" artifacts/* --clobber
+          else
+            gh release create "$TAG" artifacts/* \
+              --title "keysound $TAG" \
+              --generate-notes
+          fi

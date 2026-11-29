@@ -1,5 +1,6 @@
 # Build artifacts
 keysound
+dist/
 *.o
 *.out
 
