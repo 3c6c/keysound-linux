@@ -14,82 +14,112 @@ permissions:
 jobs:
   build:
     name: Build (${{ matrix.arch }})
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - arch: x86_64
+            deb_arch: amd64
+            runner: ubuntu-22.04
           - arch: aarch64
+            deb_arch: arm64
+            runner: ubuntu-22.04-arm
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
-      - name: Build portable binary in Debian Bullseye (glibc 2.31)
+      - name: Install ALSA development library
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libasound2-dev
+
+      - name: Build and verify binary
+        run: |
+          make clean
+          make
+          strip --strip-unneeded keysound
+          file keysound
+          ldd keysound
+          echo "=== Max GLIBC symbol versions ==="
+          objdump -T keysound | grep -oE "GLIBC_[0-9.]+" | sort -Vu | tail -n 5
+          ./keysound --help
+
+      - name: Package tarball and .deb
         env:
           TARGET_ARCH: ${{ matrix.arch }}
+          DEB_ARCH: ${{ matrix.deb_arch }}
         run: |
           set -euo pipefail
           mkdir -p dist
 
-          docker run --rm -e TARGET_ARCH="$TARGET_ARCH" -v "$GITHUB_WORKSPACE:/work" -w /work debian:bullseye bash -c '
-            set -euo pipefail
-            export DEBIAN_FRONTEND=noninteractive
+          cp keysound "dist/keysound-linux-${TARGET_ARCH}"
+          chmod +x "dist/keysound-linux-${TARGET_ARCH}"
 
-            rm -f /etc/apt/sources.list.d/debian.sources
-            printf "%s\n" \
-              "deb http://archive.debian.org/debian bullseye main" \
-              "deb http://archive.debian.org/debian-security bullseye-security main" \
-              "deb http://archive.debian.org/debian bullseye-updates main" \
-              > /etc/apt/sources.list
-
-            if [ "$TARGET_ARCH" = "x86_64" ]; then
-              apt-get -o Acquire::Check-Valid-Until=false update
-              apt-get install -y --no-install-recommends gcc make libc6-dev libasound2-dev binutils file
-              make clean
-              make CFLAGS="-O2 -Wall -Wextra -Werror"
-              file keysound
-              ldd keysound
-              echo "=== Max GLIBC symbol versions ==="
-              objdump -T keysound | grep -oE "GLIBC_[0-9.]+" | sort -Vu | tail -n 5
-              ./keysound --help
-              strip --strip-unneeded keysound
-            else
-              dpkg --add-architecture arm64
-              apt-get -o Acquire::Check-Valid-Until=false update
-              apt-get install -y --no-install-recommends make gcc-aarch64-linux-gnu libc6-dev-arm64-cross libasound2-dev:arm64 binutils-aarch64-linux-gnu file
-              ln -sfn /usr/include/alsa /usr/aarch64-linux-gnu/include/alsa
-              ln -sfn /usr/lib/aarch64-linux-gnu/libasound.so /usr/aarch64-linux-gnu/lib/libasound.so
-              ln -sfn /usr/lib/aarch64-linux-gnu/libasound.so.2 /usr/aarch64-linux-gnu/lib/libasound.so.2
-              make clean
-              make CC=aarch64-linux-gnu-gcc CFLAGS="-O2 -Wall -Wextra -Werror"
-              file keysound
-              aarch64-linux-gnu-readelf -d keysound | grep NEEDED
-              echo "=== Max GLIBC symbol versions ==="
-              aarch64-linux-gnu-objdump -T keysound | grep -oE "GLIBC_[0-9.]+" | sort -Vu | tail -n 5
-              aarch64-linux-gnu-strip --strip-unneeded keysound
-            fi
-
-            cp keysound "dist/keysound-linux-${TARGET_ARCH}"
-          '
-
+          # 1. Portable tar.gz bundle
           stage="dist/pkg"
           mkdir -p "$stage"
-          cp "dist/keysound-linux-${TARGET_ARCH}" "$stage/keysound"
-          chmod +x "$stage/keysound" "dist/keysound-linux-${TARGET_ARCH}"
-          cp README.md LICENSE "$stage/"
+          cp keysound install.sh README.md LICENSE "$stage/"
           cp -r example-sound "$stage/"
+          chmod +x "$stage/keysound" "$stage/install.sh"
           tar -C "$stage" -czf "dist/keysound-linux-${TARGET_ARCH}.tar.gz" .
           rm -rf "$stage"
 
+          # 2. Debian/Ubuntu .deb package
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            DEB_VERSION="${GITHUB_REF_NAME#v}"
+          else
+            DEB_VERSION="0.0.0+git.${GITHUB_RUN_NUMBER}"
+          fi
+
+          deb_root="dist/deb"
+          mkdir -p "$deb_root/DEBIAN" "$deb_root/usr/bin" "$deb_root/usr/share/keysound"
+          install -m755 keysound "$deb_root/usr/bin/keysound"
+          install -m644 example-sound/*.wav "$deb_root/usr/share/keysound/"
+
+          printf '%s\n' \
+            "Package: keysound" \
+            "Version: ${DEB_VERSION}" \
+            "Section: sound" \
+            "Priority: optional" \
+            "Architecture: ${DEB_ARCH}" \
+            "Depends: libc6, libasound2 | libasound2t64" \
+            "Maintainer: 3c6c <https://github.com/3c6c/keysound-linux>" \
+            "Description: Instant low-latency keystroke sound player for Linux" \
+            " Reads raw keyboard events via evdev and plays preloaded PCM WAV clips" \
+            " through ALSA with minimal latency and automatic keyboard hotplug switching." \
+            > "$deb_root/DEBIAN/control"
+
+          printf '%s\n' \
+            '#!/bin/sh' \
+            'set -e' \
+            'echo ""' \
+            'echo "keysound installed!"' \
+            'echo "  1. Allow keyboard access (one-time): sudo usermod -aG input \"\$USER\"  (then log out & back in)"' \
+            'echo "  2. Run: keysound /usr/share/keysound/click.wav"' \
+            'echo ""' \
+            > "$deb_root/DEBIAN/postinst"
+          chmod 755 "$deb_root/DEBIAN/postinst"
+
+          deb_file="dist/keysound_${DEB_VERSION}_${DEB_ARCH}.deb"
+          dpkg-deb --root-owner-group --build "$deb_root" "$deb_file"
+          dpkg-deb --info "$deb_file"
+          dpkg-deb --contents "$deb_file"
+          rm -rf "$deb_root"
+
+          # Verify the .deb installs and runs cleanly
+          sudo apt-get install -y "./${deb_file}"
+          keysound --help
+
       - name: Upload build artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: keysound-linux-${{ matrix.arch }}
           path: |
             dist/keysound-linux-${{ matrix.arch }}
             dist/keysound-linux-${{ matrix.arch }}.tar.gz
+            dist/keysound_*.deb
 
   release:
     name: Create GitHub Release
@@ -99,7 +129,7 @@ jobs:
 
     steps:
       - name: Download build artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: artifacts
           merge-multiple: true
@@ -107,7 +137,7 @@ jobs:
       - name: Generate SHA256SUMS
         run: |
           cd artifacts
-          sha256sum keysound-linux-* > SHA256SUMS.txt
+          sha256sum keysound-linux-* keysound_*.deb > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: Publish release

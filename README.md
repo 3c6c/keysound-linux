@@ -10,9 +10,38 @@ A tiny, zero-bloat keystroke sound player for Linux. Works everywhere (X11, Wayl
 
 ---
 
-## Quick Start (3 Steps)
+## Quick Start
 
-### 1. Install build tools & ALSA (one-time)
+### Option A: Download Prebuilt (No compiling needed)
+
+Grab the latest package from the [Releases page](https://github.com/3c6c/keysound-linux/releases):
+
+- **Ubuntu / Debian / Mint / Pop!_OS (`.deb`):**
+  ```bash
+  sudo apt install ./keysound_*.deb
+  sudo usermod -aG input "$USER"
+  ```
+  Log out and back in once, then run:
+  ```bash
+  keysound /usr/share/keysound/click.wav
+  ```
+
+- **Any Linux distro (`.tar.gz`):**
+  Extract the archive, then run the included installer:
+  ```bash
+  tar -xzf keysound-linux-*.tar.gz
+  ./install.sh
+  ```
+  Log out and back in once if prompted, then run:
+  ```bash
+  keysound /usr/local/share/keysound/click.wav
+  ```
+
+---
+
+### Option B: Build From Source (3 Steps)
+
+#### 1. Install build tools & ALSA (one-time)
 
 Pick your Linux distro:
 
@@ -29,7 +58,7 @@ Pick your Linux distro:
   sudo pacman -S --needed base-devel alsa-lib
   ```
 
-### 2. Allow reading keyboard input (one-time)
+#### 2. Allow reading keyboard input (one-time)
 
 Run this so `keysound` can listen to your keyboard without needing `sudo`:
 
@@ -40,7 +69,7 @@ sudo usermod -aG input "$USER"
 > **IMPORTANT:** **Log out and log back in** (or reboot) right now! Linux won't apply this permission until you re-login.
 > *(Why not just use `sudo`? Desktop sound on PipeWire/PulseAudio runs under your user account, so running with `sudo` often gives you no audio.)*
 
-### 3. Build & Run
+#### 3. Build & Run
 
 ```bash
 make

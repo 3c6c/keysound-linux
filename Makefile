@@ -15,10 +15,12 @@ keysound: keysound.c
 
 install: all
 	install -Dm755 keysound "$(DESTDIR)$(BINDIR)/keysound"
-	install -Dm644 example-sound/click.wav "$(DESTDIR)$(DATADIR)/click.wav"
+	install -d "$(DESTDIR)$(DATADIR)"
+	install -m644 example-sound/*.wav "$(DESTDIR)$(DATADIR)/"
 
 uninstall:
-	rm -f "$(DESTDIR)$(BINDIR)/keysound" "$(DESTDIR)$(DATADIR)/click.wav"
+	rm -f "$(DESTDIR)$(BINDIR)/keysound"
+	rm -f "$(DESTDIR)$(DATADIR)"/*.wav
 	rmdir --ignore-fail-on-non-empty "$(DESTDIR)$(DATADIR)" 2>/dev/null || true
 
 clean:
