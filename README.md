@@ -2,13 +2,22 @@
 
 A minimal, low-latency keystroke sound player for Linux.
 
-`keysound` reads raw keyboard events directly from `/dev/input/eventN` (`evdev`, independent of X11 or Wayland) and plays a preloaded WAV clip through a persistent, non-blocking ALSA PCM handle. Because the audio file sits in RAM and the audio stream stays open, there is no per-keypress process spawn or decoding overhead. Pressing a new key immediately cuts off any in-flight sound and restarts it from the top.
+`keysound` automatically detects your keyboards, reads raw keyboard events directly from `/dev/input/eventN` (`evdev`, independent of X11 or Wayland), and plays a preloaded WAV clip through a persistent, non-blocking ALSA PCM handle. Because the audio file sits in RAM and the audio stream stays open, there is no per-keypress process spawn or decoding overhead. Pressing a new key immediately cuts off any in-flight sound and restarts it from the top.
+
+---
+
+## Features
+
+- **Hybrid keyboard discovery:** Pre-filters devices via `sysfs` (`/sys/class/input/event*`) and verifies keyboard capabilities with `ioctl(EVIOCGBIT)`, falling back to a wider direct `/dev/input/event*` scan on prompt (or automatically with `--full-scan`).
+- **External-first priority:** Prioritizes external keyboards (USB, Bluetooth) over internal laptop keyboards (`i8042`, `I2C`, host).
+- **Hotplug & auto-switch:** Watches `/dev/input` via `inotify`. Unplugging an external keyboard automatically switches playback to your internal keyboard; plugging an external keyboard back in switches back to it.
+- **Flexible CLI overrides:** Listen to all keyboards at once (`--all`), disable hotplug auto-switching (`--no-auto-switch`), target a specific device (`--device`), or inspect detected keyboards (`--list`).
 
 ---
 
 ## Requirements
 
-- **OS:** Linux with `evdev` (`/dev/input/event*`) and ALSA
+- **OS:** Linux with `evdev` (`/dev/input/event*`), `sysfs` (`/sys/class/input`), `inotify`, and ALSA
 - **Build tools:** `gcc` (or any C compiler), `make` (optional), and ALSA development headers (`libasound`)
 - **Optional runtime tools:** `ffmpeg` (to convert MP3/OGG/other audio into uncompressed PCM `.wav`) and `alsa-utils` (for `aplay -L` / `aplay -l`)
 
@@ -35,7 +44,7 @@ A minimal, low-latency keystroke sound player for Linux.
 
 ---
 
-## Build
+## Build & Install
 
 Using `make`:
 
@@ -49,17 +58,34 @@ Or directly with `gcc`:
 gcc -O2 -o keysound keysound.c -lasound
 ```
 
+Optional system-wide install (installs `keysound` to `/usr/local/bin` and `click.wav` to `/usr/local/share/keysound/click.wav`; override `PREFIX` if needed, e.g. `PREFIX=~/.local`):
+
+```bash
+sudo make install
+# To remove:
+sudo make uninstall
+```
+
 ---
 
 ## Usage
 
 ```bash
-./keysound /dev/input/eventN sound.wav [pcm-device]
+./keysound [options] <sound.wav> [pcm-device]
+./keysound [options] </dev/input/eventN> <sound.wav> [pcm-device]
+./keysound --list [--full-scan]
 ```
 
-- `/dev/input/eventN` — Path to your keyboard's raw `evdev` device node.
-- `sound.wav` — Uncompressed PCM WAV file (`8`, `16`, `24`, or `32`-bit).
-- `pcm-device` *(optional)* — ALSA playback device name. Defaults to `"default"`.
+### Options
+
+| Flag | Description |
+|------|-------------|
+| `-d, --device <path>` | Listen only to a specific input device (disables auto-detection and hotplug switching) |
+| `-a, --all` | Listen to all detected keyboards simultaneously (external + internal) |
+| `-S, --no-auto-switch` | Do not auto-switch between external and internal keyboards on plug/unplug |
+| `-f, --full-scan` | Automatically fall back to direct `/dev/input/event*` scan if `sysfs` finds nothing (skip prompt) |
+| `-l, --list` | Print detected keyboards with priority tier and bus type, then exit |
+| `-h, --help` | Show help message |
 
 Press `Ctrl+C` to stop.
 
@@ -67,47 +93,21 @@ Press `Ctrl+C` to stop.
 
 ## Step-by-Step Setup
 
-### 1. Prepare an Uncompressed PCM WAV File
+### 1. Choose or Prepare an Uncompressed PCM WAV File
 
-No audio file is bundled with the repository, so provide your own sound clip.
+A ready-to-use sample clip is bundled at `example-sound/click.wav`.
 
-`keysound` only accepts uncompressed PCM WAV files (`WAVE_FORMAT_PCM`, format code `1`, at `8`/`16`/`24`/`32`-bit). If you have an `.mp3`, `.ogg`, or a WAV written in another format (such as `WAVE_FORMAT_EXTENSIBLE` for some 24/32-bit files), convert it to 16-bit PCM WAV with `ffmpeg`:
-
-```bash
-ffmpeg -i click.mp3 -ar 48000 -ac 2 -sample_fmt s16 click.wav
-```
-
-If you already have an uncompressed PCM `.wav` file, you can use it directly without `ffmpeg`.
-
-### 2. Find Your Keyboard Device (`/dev/input/eventN`)
-
-> **Note:** Dynamic keyboard auto-detection is not implemented yet, so you currently need to pass the device path manually.
-
-List keyboard symlinks under `/dev/input/by-id` or `/dev/input/by-path`:
+If you want to use your own sound, `keysound` only accepts uncompressed PCM WAV files (`WAVE_FORMAT_PCM`, format code `1`, at `8`/`16`/`24`/`32`-bit). Convert `.mp3`, `.ogg`, or non-PCM/extensible `.wav` files (such as `WAVE_FORMAT_EXTENSIBLE` 24/32-bit files) with `ffmpeg`:
 
 ```bash
-ls -l /dev/input/by-id/*kbd* /dev/input/by-path/*kbd* 2>/dev/null
+ffmpeg -i custom.mp3 -ar 48000 -ac 2 -sample_fmt s16 custom.wav
 ```
 
-For example, if you see:
+If you already have an uncompressed PCM `.wav` file, you can pass it directly without `ffmpeg`.
 
-```text
-lrwxrwxrwx 1 root root 9 ... /dev/input/by-id/usb-Example_Keyboard-event-kbd -> ../event5
-```
+### 2. Grant Input Device Permissions
 
-then your device is `/dev/input/event5` (you can also pass the `/dev/input/by-id/...-kbd` symlink directly).
-
-If nothing appears under `by-id`/`by-path` (e.g., some Bluetooth or laptop keyboards), inspect `/proc/bus/input/devices`:
-
-```bash
-grep -E 'Name=|Handlers=' /proc/bus/input/devices
-```
-
-Find your keyboard's `Name=` entry (some keyboards register multiple devices, such as main keys vs. media keys) and look for `kbd` and `eventN` on its `Handlers=` line (for example, `Handlers=sysrq kbd event5`).
-
-### 3. Grant Input Device Permissions
-
-Reading `/dev/input/eventN` requires membership in the `input` group (or root privileges):
+Reading `/dev/input/event*` requires membership in the `input` group (or root privileges):
 
 ```bash
 sudo usermod -aG input "$USER"
@@ -117,13 +117,36 @@ sudo usermod -aG input "$USER"
 
 > **Why `input` group over `sudo`?** Running `./keysound` as your normal user preserves access to your user audio session (PipeWire/PulseAudio) when using `"default"`. Running with `sudo` works for quick tests, but `"default"` ALSA output may fail or bypass your desktop audio server when run as root.
 
-### 4. Run It
+### 3. Run It
 
-Replace `/dev/input/eventN` with the device you found in Step 2:
+In most setups, just pass a WAV file—`keysound` automatically picks your external keyboard (if connected) or falls back to your internal keyboard:
 
 ```bash
-./keysound /dev/input/eventN click.wav
+./keysound example-sound/click.wav
 ```
+
+If `sysfs` does not find a keyboard, `keysound` will ask whether to perform a wider direct scan of `/dev/input/event*` (pass `--full-scan` to skip the prompt).
+
+#### Common Examples
+
+- **List detected keyboards:**
+  ```bash
+  ./keysound --list
+  ```
+- **Listen to both laptop and external keyboards at the same time:**
+  ```bash
+  ./keysound --all example-sound/click.wav
+  ```
+- **Target one specific device manually:**
+  ```bash
+  ./keysound --device /dev/input/eventN example-sound/click.wav
+  # or positional syntax:
+  ./keysound /dev/input/eventN example-sound/click.wav
+  ```
+- **Keep external-only behavior without falling back to the internal keyboard on disconnect:**
+  ```bash
+  ./keysound --no-auto-switch example-sound/click.wav
+  ```
 
 #### Optional: Lower-Latency ALSA Device
 
@@ -134,10 +157,10 @@ aplay -L
 aplay -l
 ```
 
-Pass a specific device as the third argument—for example `hw:0,0` (direct hardware access for minimum latency, with exclusive access to the card) or `plughw:0,0` (allows ALSA to convert sample rate/format if the hardware doesn't natively match your WAV):
+Pass a specific device as the final argument—for example `hw:0,0` (direct hardware access for minimum latency, with exclusive access to the card) or `plughw:0,0` (allows ALSA to convert sample rate/format if the hardware doesn't natively match your WAV):
 
 ```bash
-./keysound /dev/input/eventN click.wav hw:0,0
+./keysound example-sound/click.wav hw:0,0
 ```
 
 ---
@@ -145,16 +168,20 @@ Pass a specific device as the third argument—for example `hw:0,0` (direct hard
 ## Tuning & Troubleshooting
 
 - **Crackling or underruns:** `keysound.c` uses `period_size = 128` and `buffer_size = 4096`. Raise those values in `keysound.c` and rebuild if your audio device struggles with small buffers.
-- **`open('/dev/input/eventN') failed: Permission denied`:** Make sure your user is in the `input` group (and you logged out/in after `usermod`), or test with `sudo`.
+- **`No accessible keyboards found (permission denied)`:** Make sure your user is in the `input` group (and you logged out/in after `usermod`), or test with `sudo`.
 - **`Only uncompressed PCM WAV is supported` / `Failed to set ALSA hw params`:** Re-encode the audio file with the `ffmpeg` command shown in Step 1, or use `"default"` / `plughw:X,Y` instead of raw `hw:X,Y`.
 - **No sound when running with `sudo`:** Desktop audio servers (PipeWire / PulseAudio) usually run under your user account, not root. Use the `input` group instead of `sudo`, or target an explicit hardware ALSA device (`hw:X,Y`).
-- **Exits when keyboard unplugs / sleeps:** Dynamic device detection and hotplug recovery are not implemented yet, so `keysound` stops if the device disconnects. Restart it after reconnecting.
+- **Remappers (`keyd`, `kanata`, `xremap`):** Input remappers often grab the physical keyboard (`EVIOCGRAB`) and emit events from a virtual `uinput` keyboard (`BUS_VIRTUAL`). Use `--all` or `--device /dev/input/eventN` if events are only emitted on the virtual node.
 
 ---
 
 ## Known Limitations
 
-- **No dynamic device detection yet:** Requires manually specifying `/dev/input/eventN`.
-- **Single input device:** Monitors one `eventN` node at a time.
 - **Uncompressed PCM WAV only:** Other formats (MP3, OGG, float WAV, or `WAVE_FORMAT_EXTENSIBLE`) must be converted first.
-- **Audio feedback triggers on all `EV_KEY` key-down events (`value == 1`)** on the selected device (key-up and key-repeat are ignored). `keysound` does not store, log, or transmit keystrokes.
+- **Audio feedback triggers on all `EV_KEY` key-down events (`value == 1`)** on the active keyboard(s) (key-up and key-repeat are ignored). `keysound` does not store, log, or transmit keystrokes.
+
+---
+
+## License
+
+MIT — see [LICENSE](LICENSE).

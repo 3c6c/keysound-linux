@@ -3,6 +3,11 @@ keysound
 *.o
 *.out
 
+# Local planning / progress tracker files
+task_plan.md
+findings.md
+progress.md
+
 # Editor / OS clutter
 .DS_Store
 *.swp
