@@ -116,7 +116,8 @@ sudo make uninstall
 
 ---
 
-## Privacy & License
+## Privacy, Docs & License
 
 - **Zero keylogging:** `keysound` never reads which letter you typed, never saves anything, and never touches the network. It only checks "a key was pressed → play sound".
+- **For developers:** See [docs/architecture.md](docs/architecture.md) for how `evdev` + `sysfs` + `inotify` + ALSA internals and design decisions work.
 - **License:** MIT — see [LICENSE](LICENSE).
