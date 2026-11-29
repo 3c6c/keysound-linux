@@ -38,11 +38,11 @@ jobs:
             export DEBIAN_FRONTEND=noninteractive
 
             rm -f /etc/apt/sources.list.d/debian.sources
-            cat <<'\''EOF'\'' > /etc/apt/sources.list
-deb http://archive.debian.org/debian bullseye main
-deb http://archive.debian.org/debian-security bullseye-security main
-deb http://archive.debian.org/debian bullseye-updates main
-EOF
+            printf "%s\n" \
+              "deb http://archive.debian.org/debian bullseye main" \
+              "deb http://archive.debian.org/debian-security bullseye-security main" \
+              "deb http://archive.debian.org/debian bullseye-updates main" \
+              > /etc/apt/sources.list
 
             if [ "$TARGET_ARCH" = "x86_64" ]; then
               apt-get -o Acquire::Check-Valid-Until=false update
