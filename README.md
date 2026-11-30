@@ -10,6 +10,14 @@ A tiny, zero-bloat keystroke sound player for Linux. Works everywhere (X11, Wayl
 
 ---
 
+## Demo
+
+[![keysound demo — click to watch with sound](assets/demo-preview.png)](assets/demo.mp4)
+
+*Click the image above to play the demo video with sound ([assets/demo.mp4](assets/demo.mp4)).*
+
+---
+
 ## Quick Start
 
 ### Option A: Download Prebuilt (No compiling needed)
