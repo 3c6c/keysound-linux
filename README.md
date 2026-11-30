@@ -12,9 +12,9 @@ A tiny, zero-bloat keystroke sound player for Linux. Works everywhere (X11, Wayl
 
 ## Demo
 
-[![keysound demo — click to watch with sound](assets/demo-preview.png)](assets/demo.mp4)
+https://github.com/user-attachments/assets/dcf85dcb-0fc1-4232-9c30-fc113b5a4b03
 
-*Click the image above to play the demo video with sound ([assets/demo.mp4](assets/demo.mp4)).*
+*Demo video showing the program making sounds from audio file.*
 
 ---
 
